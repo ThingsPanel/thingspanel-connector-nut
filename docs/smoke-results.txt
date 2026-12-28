@@ -1,0 +1,2 @@
+actual SDK binary /health, /form/config, legacy VCRT PASS
+Final source verification passed; no Docker installed, registry build pending.

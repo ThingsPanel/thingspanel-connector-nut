@@ -1,0 +1,4 @@
+08542a56d9ab3a475f2eade64b03606e9832bb7e3bd5ba7cfc77004bdc20d674  /tmp/nut-final-amd64
+/tmp/nut-final-amd64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, Go BuildID=3FCwpS7JO9MF7gEjNzkf/aRMrth-s8jWwdHss5Who/QsCC6Tn3WD82AoQkzfkq/D82IuABgi1k4ww6Zaid9, with debug_info, not stripped
+98fdf67cfe42527ea18046c5d953e8fd24312ac4e9a2bc3ac8caeda34b291fea  /tmp/nut-final-arm64
+/tmp/nut-final-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, Go BuildID=w2Qswd6h3omXOGEdr_ZQ/BV-Eq9RaaQZohNsuNpF_/x1ARBlwUN61VTpAe8_aA/4ETtRXQVsVciDZHVMRg6, with debug_info, not stripped

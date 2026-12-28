@@ -1,0 +1,1 @@
+Current 47 market entries and visible organization repository list provided by parent showed no NUT or Hoymiles DTU dedicated connector; generic HTTP poll cannot consume NUT TCP or safely join dynamically indexed DTU inventory. AirGradient uses existing HTTP poll, no new independent repo. Pending full parallel evcc backlog final confirmation.
