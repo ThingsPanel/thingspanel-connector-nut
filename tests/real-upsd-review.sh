@@ -34,21 +34,7 @@ if [[ ! -x "$driver" ]]; then driver="$(find /lib/nut /usr/lib/nut -name dummy-u
 [[ -x "$driver" ]]
 "$driver" -F -a a -u "$(id -un)" >"$root/a.log" 2>&1 & a=$!
 "$driver" -F -a b -u "$(id -un)" >"$root/b.log" 2>&1 & b=$!
-upsd_bin="$(dpkg -L nut-server | grep '/lib/nut/upsd "$(id -un)" >"$root/upsd.log" 2>&1 & server=$!
-sleep 1
-if ! kill -0 "$server" 2>/dev/null; then
-  cat "$root/upsd.log"; wait "$server"; exit 1
-fi
-NUT_REVIEW_A=ready go test -race -v -count=1 -run '^TestRealUPSD$' .
-kill -STOP "$a"
-NUT_REVIEW_A=stale go test -race -v -count=1 -run '^TestRealUPSD$' .
-kill -CONT "$a"
-NUT_REVIEW_A=ready go test -race -v -count=1 -run '^TestRealUPSD$' .
-kill "$a"; wait "$a" || true; a=
-NUT_REVIEW_A=disconnected go test -race -v -count=1 -run '^TestRealUPSD$' .
-"$driver" -F -a a -u "$(id -un)" >>"$root/a.log" 2>&1 & a=$!
-NUT_REVIEW_A=ready go test -race -v -count=1 -run '^TestRealUPSD$' .
- | head -1)"
+upsd_bin="$(dpkg -L nut-server | grep '/lib/nut/upsd$' | head -1)"
 [[ -x "$upsd_bin" ]]
 "$upsd_bin" -D -F -u "$(id -un)" >"$root/upsd.log" 2>&1 & server=$!
 sleep 1
