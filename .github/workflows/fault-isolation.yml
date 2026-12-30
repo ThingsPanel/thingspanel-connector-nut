@@ -24,3 +24,7 @@ jobs:
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o /tmp/nut-$arch .
           done
+      - name: Install isolated software UPS simulator
+        run: sudo apt-get update && sudo apt-get install -y nut-server
+      - name: Real upsd two-driver fault and recovery
+        run: bash tests/real-upsd-review.sh
