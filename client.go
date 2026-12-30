@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"time"
 )
+
+// Only exact unit-level errors before BEGIN LIST VAR preserve stream framing.
+var errUPSUnavailable = errors.New("NUT UPS data unavailable")
 
 var safeID = regexp.MustCompile("^[A-Za-z0-9_.-]{1,80}$")
 
@@ -86,7 +90,14 @@ func readList(c net.Conn, r *bufio.Scanner, kind, id string) ([][]string, error)
 	}
 	expected := "BEGIN " + cmd
 	end := "END " + cmd
-	if !r.Scan() || strings.TrimSpace(r.Text()) != expected {
+	if !r.Scan() {
+		return nil, fmt.Errorf("missing NUT list response")
+	}
+	first := strings.TrimSpace(r.Text())
+	if kind == "VAR" && id != "" && (first == "ERR DATA-STALE" || first == "ERR DRIVER-NOT-CONNECTED") {
+		return nil, errUPSUnavailable
+	}
+	if first != expected {
 		return nil, fmt.Errorf("unexpected NUT list response")
 	}
 	var rows [][]string
@@ -134,9 +145,13 @@ func (c *serviceClient) devices(ctx context.Context) ([]remoteDevice, error) {
 		seen[row[1]] = true
 		dev := remoteDevice{ID: row[1], Name: row[1], Metrics: map[string]any{}, UpdatedAt: time.Now()}
 		vars, e := readList(conn, r, "VAR", row[1])
+		if errors.Is(e, errUPSUnavailable) {
+			continue
+		}
 		if e != nil {
 			return nil, e
 		}
+		waiting := false
 		seenVar := map[string]bool{}
 		keys := map[string]string{"battery.charge": "battery_charge_pct", "battery.runtime": "battery_runtime_s", "battery.voltage": "battery_voltage_v", "input.voltage": "input_voltage_v", "output.voltage": "output_voltage_v", "ups.load": "load_pct", "ups.realpower": "real_power_w", "ups.power": "apparent_power_va", "ups.temperature": "temperature_c", "input.frequency": "frequency_hz", "output.current": "output_current_a"}
 		for _, v := range vars {
@@ -145,6 +160,11 @@ func (c *serviceClient) devices(ctx context.Context) ([]remoteDevice, error) {
 			}
 			seenVar[v[2]] = true
 			if v[2] == "ups.status" && v[3] != "" {
+				for _, flag := range strings.Fields(v[3]) {
+					if flag == "WAIT" {
+						waiting = true
+					}
+				}
 				dev.Metrics["ups_status"] = v[3]
 			}
 			if k := keys[v[2]]; k != "" {
@@ -154,7 +174,7 @@ func (c *serviceClient) devices(ctx context.Context) ([]remoteDevice, error) {
 				}
 			}
 		}
-		if len(dev.Metrics) > 0 {
+		if !waiting && len(dev.Metrics) > 0 {
 			out = append(out, dev)
 		}
 	}
