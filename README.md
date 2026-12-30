@@ -6,3 +6,5 @@ Install with Kit service-go, fixed connector ID nut; use Dockerfile nonroot 1000
 
 ### Release status
 Source and candidate materials only. Docker unavailable on current host; dual-architecture binaries do not prove registry images. GitHub Actions release required after independent source verification. No signed catalog or resource center receipt claimed.
+
+See [中文多 UPS 配置及故障验收](docs/FAULT-ISOLATION.zh-CN.md) for the required explicit device-status settings and deployment limits.
