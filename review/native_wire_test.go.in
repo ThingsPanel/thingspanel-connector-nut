@@ -1,0 +1,140 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	sdk "github.com/thingspanel/device-connector-sdk-go"
+)
+
+func TestReviewNativeWire(t *testing.T) {
+	broker, dir := os.Getenv("NUT_REVIEW_BROKER"), os.Getenv("NUT_REVIEW_DIR")
+	if broker == "" || dir == "" {
+		t.Fatal("isolated fixture inputs absent")
+	}
+	root := t.TempDir()
+	conf, state := filepath.Join(root, "conf"), filepath.Join(root, "state")
+	for _, d := range []string{conf, state} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	l.Close()
+	write := func(p, s string) {
+		if e := os.WriteFile(filepath.Join(conf, p), []byte(s), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write("upsd.conf", "LISTEN 127.0.0.1 "+port+"\nMAXAGE 5\nMAXCONN 64\n")
+	write("upsd.users", "")
+	write("ups.conf", fmt.Sprintf("[a]\n driver=dummy-ups\n port=%s/a.dev\n mode=dummy-once\n[b]\n driver=dummy-ups\n port=%s/b.dev\n mode=dummy-once\n", conf, conf))
+	write("a.dev", "ups.status: OB LB\nbattery.charge: 42\n")
+	write("b.dev", "ups.status: OL CHRG\nbattery.charge: 0\n")
+	t.Setenv("NUT_CONFPATH", conf)
+	t.Setenv("NUT_STATEPATH", state)
+	t.Setenv("NUT_ALTPIDPATH", state)
+	t.Setenv("DEVICE_ALLOWED_CIDRS", "127.0.0.1/32")
+	user := os.Getenv("USER")
+	if user == "" {
+		t.Fatal("USER missing")
+	}
+	launch := func(bin string, args ...string) *exec.Cmd {
+		c := exec.Command(bin, args...)
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+		if e := c.Start(); e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() {
+			if c.ProcessState == nil {
+				_ = c.Process.Signal(syscall.SIGCONT)
+				_ = c.Process.Kill()
+				_ = c.Wait()
+			}
+		})
+		return c
+	}
+	startDriver := func(id string) *exec.Cmd { return launch("/lib/nut/dummy-ups", "-F", "-a", id, "-u", user) }
+	a := startDriver("a")
+	startDriver("b")
+	launch("/lib/nut/upsd", "-F", "-D", "-u", user)
+	cfg := map[string]any{"host": "127.0.0.1", "port": port, "source_id": "lab"}
+	c, e := newServiceClient(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := newHandler(sdk.ConnectorInfo{MQTTBroker: broker})
+	ctx := context.Background()
+	for _, remote := range []string{"a", "b"} {
+		id := "nut-review-" + remote
+		dc := clone(cfg)
+		dc["remote_id"] = remote
+		dc["device_number"] = deviceNumber("lab|" + remote)
+		if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: id, DeviceConfig: dc, AccessToken: "voucher-" + id}); e != nil {
+			t.Fatal(e)
+		}
+		defer h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: id})
+	}
+	for i, wantA := range []bool{true, false, true, false, true} {
+		switch i {
+		case 1:
+			if e := a.Process.Signal(syscall.SIGSTOP); e != nil {
+				t.Fatal(e)
+			}
+		case 2:
+			if e := a.Process.Signal(syscall.SIGCONT); e != nil {
+				t.Fatal(e)
+			}
+		case 3:
+			if e := a.Process.Signal(syscall.SIGTERM); e != nil {
+				t.Fatal(e)
+			}
+			_ = a.Wait()
+		case 4:
+			a = startDriver("a")
+		}
+		deadline := time.Now().Add(25 * time.Second)
+		for {
+			ds, e := c.devices(ctx)
+			got := map[string]remoteDevice{}
+			for _, d := range ds {
+				got[d.ID] = d
+			}
+			first, hasA := got["a"]
+			other, hasB := got["b"]
+			if e == nil && wantA == hasA && hasB && other.Metrics["ups_status"] == "OL CHRG" && other.Metrics["battery_charge_pct"] == 0.0 && (!wantA || first.Metrics["battery_charge_pct"] == 42.0 && first.Metrics["ups_status"] == "OB LB") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("phase %d did not converge: %#v %v", i, ds, e)
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		h.publishTelemetry(ctx)
+		if e := os.WriteFile(filepath.Join(dir, fmt.Sprintf("phase-%d", i)), []byte("ready"), 0600); e != nil {
+			t.Fatal(e)
+		}
+		deadline = time.Now().Add(35 * time.Second)
+		for {
+			if _, e := os.Stat(filepath.Join(dir, fmt.Sprintf("ack-%d", i))); e == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("phase %d backend did not acknowledge", i)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
