@@ -4,9 +4,9 @@ metadata:
   name: nut
   displayName: "nut 只读设备接入"
   connectorKey: nut
-  version: "1.0.0"
+  version: "1.0.1"
 spec:
-  image: ghcr.io/thingspanel/thingspanel-connector-nut:v1.0.0
+  image: ghcr.io/thingspanel/thingspanel-connector-nut:v1.0.1
   httpPort: 9001
   healthCheckPath: /health
   mqttTopicPrefix: "plugin/nut/"
